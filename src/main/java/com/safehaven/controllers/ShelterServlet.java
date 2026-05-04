@@ -140,11 +140,6 @@ public class ShelterServlet extends HttpServlet {
 
         switch (action.trim()) {
             case "add":
-                // Only Admins can add shelters
-                if (!"Admin".equalsIgnoreCase(role)) {
-                    response.sendRedirect(request.getContextPath() + "/ShelterServlet");
-                    return;
-                }
                 handleAddShelter(request, response);
                 break;
 
@@ -214,7 +209,7 @@ public class ShelterServlet extends HttpServlet {
             try {
                 conn = DBConfig.getConnection();
                 String sql = "INSERT INTO shelters (providerID, shelterName, address, " +
-                             "totalCapacity, currentAvailableBeds) VALUES (?, ?, ?, ?, ?)";
+                             "totalCapacity, currentAvailableBeds, isActive) VALUES (?, ?, ?, ?, ?, 0)";
                 try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                     stmt.setInt(1, providerID);
                     stmt.setString(2, shelterName.trim());

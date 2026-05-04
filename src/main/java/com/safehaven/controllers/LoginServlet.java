@@ -1,6 +1,7 @@
 package com.safehaven.controllers;
 
 import com.safehaven.config.DBConfig;
+import com.safehaven.model.User;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
@@ -20,7 +21,7 @@ import java.sql.SQLException;
  * GET  → Loads the login page (login.jsp)
  * POST → Validates credentials and redirects based on role
  */
-@WebServlet("/LoginServlet")
+@WebServlet("/login")
 public class LoginServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
@@ -38,8 +39,8 @@ public class LoginServlet extends HttpServlet {
 
         // If session already exists and user is logged in, skip login page
         HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("userID") != null) {
-            response.sendRedirect(request.getContextPath() + "/DashboardServlet");
+        if (session != null && session.getAttribute("loggedUser") != null) {
+            response.sendRedirect(request.getContextPath() + "/dashboard");
             return;
         }
 
@@ -63,7 +64,7 @@ public class LoginServlet extends HttpServlet {
         // Basic input validation
         if (email == null || email.trim().isEmpty() ||
             password == null || password.trim().isEmpty()) {
-            request.setAttribute("errorMessage", "Email and password are required.");
+            request.setAttribute("error", "Email and password are required.");
             request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
             return;
         }
@@ -89,9 +90,18 @@ public class LoginServlet extends HttpServlet {
 
                 // Check if account is locked
                 if (isLocked) {
-                    request.setAttribute("errorMessage",
+                    request.setAttribute("error",
                         "Your account has been temporarily locked due to multiple failed attempts. " +
                         "Please contact the administrator.");
+                    request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
+                    return;
+                }
+
+                String role = rs.getString("role");
+                
+                // Prevent Admin login through Member portal
+                if ("Admin".equalsIgnoreCase(role)) {
+                    request.setAttribute("error", "Admins must use the Staff Login page.");
                     request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
                     return;
                 }
@@ -105,19 +115,19 @@ public class LoginServlet extends HttpServlet {
 
                     // Create session and store user attributes
                     HttpSession session = request.getSession(true);
-                    session.setAttribute("userID",   rs.getInt("userID"));
-                    session.setAttribute("fullName", rs.getString("fullName"));
-                    session.setAttribute("email",    rs.getString("email"));
-                    session.setAttribute("role",     rs.getString("role"));
+                    
+                    User loggedUser = new User();
+                    loggedUser.setUserID(rs.getInt("userID"));
+                    loggedUser.setFullName(rs.getString("fullName"));
+                    loggedUser.setEmail(rs.getString("email"));
+                    loggedUser.setRole(rs.getString("role"));
+                    loggedUser.setPhone(rs.getString("phone"));
+
+                    session.setAttribute("loggedUser", loggedUser);
                     session.setMaxInactiveInterval(30 * 60); // 30-minute session timeout
 
-                    // Role-based redirect
-                    String role = rs.getString("role");
-                    if ("Admin".equalsIgnoreCase(role)) {
-                        response.sendRedirect(request.getContextPath() + "/AdminDashboardServlet");
-                    } else {
-                        response.sendRedirect(request.getContextPath() + "/DashboardServlet");
-                    }
+                    // Role-based redirect (dashboard handles both)
+                    response.sendRedirect(request.getContextPath() + "/dashboard");
 
                 } else {
                     // ---- Wrong Password ----
@@ -126,11 +136,11 @@ public class LoginServlet extends HttpServlet {
 
                     if (newAttempts >= MAX_FAILED_ATTEMPTS) {
                         lockAccount(conn, email.trim());
-                        request.setAttribute("errorMessage",
+                        request.setAttribute("error",
                             "Your account has been locked after " + MAX_FAILED_ATTEMPTS +
                             " failed attempts. Please contact the administrator.");
                     } else {
-                        request.setAttribute("errorMessage",
+                        request.setAttribute("error",
                             "Invalid credentials. " +
                             (MAX_FAILED_ATTEMPTS - newAttempts) + " attempt(s) remaining.");
                     }
@@ -140,13 +150,13 @@ public class LoginServlet extends HttpServlet {
 
             } else {
                 // No user found with that email
-                request.setAttribute("errorMessage", "Invalid credentials. Please try again.");
+                request.setAttribute("error", "Invalid credentials. Please try again.");
                 request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
             }
 
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong. Please try again later.");
+            request.setAttribute("error", "Something went wrong. Please try again later.");
             request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
 
         } finally {

@@ -35,6 +35,7 @@
         </form>
 
         <p class="auth-link">Don't have an account? <a href="${pageContext.request.contextPath}/register">Register here</a></p>
+        <p class="auth-link" style="margin-top: 0.5rem; font-size: 13px;"><a href="${pageContext.request.contextPath}/adminLogin">Staff / Admin Login</a></p>
     </div>
 </div>
 </body>

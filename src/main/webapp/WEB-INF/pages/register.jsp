@@ -37,12 +37,10 @@
                 <input type="password" id="password" name="password" placeholder="Minimum 8 characters" required>
             </div>
             <div class="form-group">
-                <label for="role">Role</label>
-                <select id="role" name="role">
-                    <option value="Member">Member (Shelter Provider)</option>
-                    <option value="Admin">Admin (NGO Manager)</option>
-                </select>
+                <label for="confirmPassword">Confirm Password</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" placeholder="Confirm password" required>
             </div>
+            <input type="hidden" id="role" name="role" value="Member">
             <button type="submit" class="btn btn-primary btn-full">Create account</button>
         </form>
 

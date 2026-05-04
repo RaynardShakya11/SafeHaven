@@ -38,12 +38,21 @@ public class DashboardServlet extends HttpServlet {
                 List<Request> requests = getAllRequests(conn);
 
                 // Summary stats
-                int totalBeds     = shelters.stream().mapToInt(Shelter::getTotalCapacity).sum();
-                int availableBeds = shelters.stream().mapToInt(Shelter::getCurrentAvailableBeds).sum();
-                long pendingCount = requests.stream().filter(Request::isPending).count();
+                int totalBeds     = shelters.stream().filter(Shelter::isActive).mapToInt(Shelter::getTotalCapacity).sum();
+                int availableBeds = shelters.stream().filter(Shelter::isActive).mapToInt(Shelter::getCurrentAvailableBeds).sum();
+                
+                // Get unapproved shelters
+                List<Shelter> unapprovedShelters = new ArrayList<>();
+                for (Shelter s : shelters) {
+                    if (!s.isActive()) {
+                        unapprovedShelters.add(s);
+                    }
+                }
+                long pendingCount = unapprovedShelters.size();
 
                 request.setAttribute("shelters", shelters);
                 request.setAttribute("requests", requests);
+                request.setAttribute("unapprovedShelters", unapprovedShelters);
                 request.setAttribute("totalBeds", totalBeds);
                 request.setAttribute("availableBeds", availableBeds);
                 request.setAttribute("pendingCount", pendingCount);

@@ -9,7 +9,7 @@
 
     <!-- Default welcome page -->
     <welcome-file-list>
-        <welcome-file>login</welcome-file>
+        <welcome-file>index.jsp</welcome-file>
     </welcome-file-list>
 
     <!-- 404 error page -->

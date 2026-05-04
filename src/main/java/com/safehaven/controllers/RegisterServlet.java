@@ -19,7 +19,7 @@ import java.sql.SQLException;
  * GET  → Loads the registration page (register.jsp)
  * POST → Validates input, checks duplicates, and inserts new user
  */
-@WebServlet("/RegisterServlet")
+@WebServlet("/register")
 public class RegisterServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
@@ -54,7 +54,7 @@ public class RegisterServlet extends HttpServlet {
         // ---- Input Validation ----
         String validationError = validateInputs(fullName, email, password, confirmPassword, phone, role);
         if (validationError != null) {
-            request.setAttribute("errorMessage", validationError);
+            request.setAttribute("error", validationError);
             // Preserve entered values so user doesn't re-type everything
             preserveFormValues(request, fullName, email, phone, role);
             request.getRequestDispatcher("/WEB-INF/pages/register.jsp").forward(request, response);
@@ -70,7 +70,7 @@ public class RegisterServlet extends HttpServlet {
 
             // ---- Check for duplicate email ----
             if (isDuplicateEmail(conn, email.trim())) {
-                request.setAttribute("errorMessage", "An account with this email already exists.");
+                request.setAttribute("error", "An account with this email already exists.");
                 preserveFormValues(request, fullName, email, phone, role);
                 request.getRequestDispatcher("/WEB-INF/pages/register.jsp").forward(request, response);
                 return;
@@ -78,7 +78,7 @@ public class RegisterServlet extends HttpServlet {
 
             // ---- Check for duplicate phone ----
             if (isDuplicatePhone(conn, phone.trim())) {
-                request.setAttribute("errorMessage",
+                request.setAttribute("error",
                     "An account with this phone number already exists.");
                 preserveFormValues(request, fullName, email, phone, role);
                 request.getRequestDispatcher("/WEB-INF/pages/register.jsp").forward(request, response);
@@ -102,15 +102,15 @@ public class RegisterServlet extends HttpServlet {
             if (rowsInserted > 0) {
                 // Registration successful — redirect to login with success message
                 response.sendRedirect(request.getContextPath() +
-                    "/LoginServlet?success=Account+created+successfully.+Please+log+in.");
+                    "/login?success=Account+created+successfully.+Please+log+in.");
             } else {
-                request.setAttribute("errorMessage", "Registration failed. Please try again.");
+                request.setAttribute("error", "Registration failed. Please try again.");
                 request.getRequestDispatcher("/WEB-INF/pages/register.jsp").forward(request, response);
             }
 
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong. Please try again later.");
+            request.setAttribute("error", "Something went wrong. Please try again later.");
             request.getRequestDispatcher("/WEB-INF/pages/register.jsp").forward(request, response);
 
         } finally {
@@ -162,9 +162,9 @@ public class RegisterServlet extends HttpServlet {
             return "Phone number must contain 10 to 15 digits only.";
         }
 
-        // Role must be one of the allowed values
-        if (!"Admin".equals(role) && !"Member".equals(role)) {
-            return "Invalid role selected. Please choose Admin or Member.";
+        // Role must be Member
+        if (!"Member".equals(role)) {
+            return "Invalid role selected. Registrations are only allowed for Members.";
         }
 
         return null; // All validations passed
