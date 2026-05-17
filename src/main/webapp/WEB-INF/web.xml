@@ -7,6 +7,38 @@
 
     <display-name>SafeHaven</display-name>
 
+    <!-- ══════════════════════════════════════════
+         Explicit servlet declarations (supplements
+         @WebServlet annotations for reliability)
+    ══════════════════════════════════════════ -->
+
+    <servlet>
+        <servlet-name>ManageUsersServlet</servlet-name>
+        <servlet-class>com.safehaven.controllers.ManageUsersServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ManageUsersServlet</servlet-name>
+        <url-pattern>/manageUsers</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>VerificationRequestsServlet</servlet-name>
+        <servlet-class>com.safehaven.controllers.VerificationRequestsServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>VerificationRequestsServlet</servlet-name>
+        <url-pattern>/verificationRequests</url-pattern>
+    </servlet-mapping>
+
+    <servlet>
+        <servlet-name>ReportsServlet</servlet-name>
+        <servlet-class>com.safehaven.controllers.ReportsServlet</servlet-class>
+    </servlet>
+    <servlet-mapping>
+        <servlet-name>ReportsServlet</servlet-name>
+        <url-pattern>/reports</url-pattern>
+    </servlet-mapping>
+
     <!-- Default welcome page -->
     <welcome-file-list>
         <welcome-file>index.jsp</welcome-file>

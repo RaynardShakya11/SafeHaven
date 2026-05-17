@@ -99,12 +99,7 @@ public class LoginServlet extends HttpServlet {
 
                 String role = rs.getString("role");
                 
-                // Prevent Admin login through Member portal
-                if ("Admin".equalsIgnoreCase(role)) {
-                    request.setAttribute("error", "Admins must use the Staff Login page.");
-                    request.getRequestDispatcher("/WEB-INF/pages/login.jsp").forward(request, response);
-                    return;
-                }
+
 
                 // Validate password (plain text comparison — swap with hash check if using BCrypt)
                 if (storedPassword.equals(password)) {

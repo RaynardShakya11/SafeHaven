@@ -23,7 +23,7 @@ public class AuthFilter implements Filter {
 
     // URLs that do NOT require login
     private static final String[] PUBLIC_URLS = {
-        "/login", "/register", "/css/"
+        "/login", "/register", "/adminLogin", "/css/", "/images/", "/favicon"
     };
 
     @Override

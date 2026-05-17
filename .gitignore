@@ -1,0 +1,23 @@
+# Eclipse build output (compiled .class files - never commit these)
+build/
+*.class
+
+# Eclipse project files
+.classpath
+.project
+.settings/
+.metadata/
+
+# IDE / OS noise
+*.DS_Store
+Thumbs.db
+*.swp
+
+# Logs
+*.log
+
+# Maven/Gradle targets (if you ever switch)
+target/
+
+# JDBC config with credentials (keep out of version control)
+# src/main/webapp/META-INF/context.xml

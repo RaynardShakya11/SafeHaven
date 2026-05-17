@@ -40,34 +40,74 @@ public class AdminActionServlet extends HttpServlet {
         }
 
         String action = request.getParameter("action");
-        String shelterIDParam = request.getParameter("shelterID");
 
-        if (action == null || shelterIDParam == null || shelterIDParam.trim().isEmpty()) {
+        if (action == null) {
             response.sendRedirect(request.getContextPath() + "/dashboard");
             return;
         }
 
         try {
-            int shelterID = Integer.parseInt(shelterIDParam.trim());
             Connection conn = null;
-
             try {
                 conn = DBConfig.getConnection();
 
-                if ("approve".equals(action)) {
-                    String sql = "UPDATE shelters SET isActive = TRUE WHERE shelterID = ?";
-                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                        stmt.setInt(1, shelterID);
-                        stmt.executeUpdate();
+                if ("approve".equals(action) || "reject".equals(action) || "delete".equals(action)) {
+                    String shelterIDParam = request.getParameter("shelterID");
+                    if (shelterIDParam == null || shelterIDParam.trim().isEmpty()) {
+                        response.sendRedirect(request.getContextPath() + "/dashboard");
+                        return;
                     }
-                    response.sendRedirect(request.getContextPath() + "/dashboard?success=Shelter+approved+successfully.");
-                } else if ("reject".equals(action)) {
-                    String sql = "DELETE FROM shelters WHERE shelterID = ?";
-                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                        stmt.setInt(1, shelterID);
-                        stmt.executeUpdate();
+                    int shelterID = Integer.parseInt(shelterIDParam.trim());
+
+                    if ("approve".equals(action)) {
+                        String sql = "UPDATE shelters SET isActive = TRUE WHERE shelterID = ?";
+                        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                            stmt.setInt(1, shelterID);
+                            stmt.executeUpdate();
+                        }
+                        response.sendRedirect(request.getContextPath() + "/verificationRequests?success=Shelter+approved+successfully.");
+                    } else if ("reject".equals(action) || "delete".equals(action)) {
+                        String sql = "DELETE FROM shelters WHERE shelterID = ?";
+                        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                            stmt.setInt(1, shelterID);
+                            stmt.executeUpdate();
+                        }
+                        if ("delete".equals(action)) {
+                            response.sendRedirect(request.getContextPath() + "/manageShelters?success=Shelter+removed+successfully.");
+                        } else {
+                            response.sendRedirect(request.getContextPath() + "/verificationRequests?success=Shelter+request+rejected+and+removed.");
+                        }
                     }
-                    response.sendRedirect(request.getContextPath() + "/dashboard?success=Shelter+request+rejected+and+removed.");
+                } else if ("updateRole".equals(action) || "deleteUser".equals(action)) {
+                    String userIDParam = request.getParameter("userID");
+                    if (userIDParam == null || userIDParam.trim().isEmpty()) {
+                        response.sendRedirect(request.getContextPath() + "/manageUsers");
+                        return;
+                    }
+                    int userID = Integer.parseInt(userIDParam.trim());
+
+                    if ("updateRole".equals(action)) {
+                        String role = request.getParameter("role");
+                        String sql = "UPDATE users SET role = ? WHERE userID = ?";
+                        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                            stmt.setString(1, role);
+                            stmt.setInt(2, userID);
+                            stmt.executeUpdate();
+                        }
+                        response.sendRedirect(request.getContextPath() + "/manageUsers?success=User+role+updated.");
+                    } else if ("deleteUser".equals(action)) {
+                        // Prevent deleting oneself
+                        if (userID == loggedUser.getUserID()) {
+                            response.sendRedirect(request.getContextPath() + "/manageUsers?error=Cannot+delete+your+own+account.");
+                            return;
+                        }
+                        String sql = "DELETE FROM users WHERE userID = ?";
+                        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                            stmt.setInt(1, userID);
+                            stmt.executeUpdate();
+                        }
+                        response.sendRedirect(request.getContextPath() + "/manageUsers?success=User+removed+successfully.");
+                    }
                 } else {
                     response.sendRedirect(request.getContextPath() + "/dashboard");
                 }
@@ -77,7 +117,7 @@ public class AdminActionServlet extends HttpServlet {
             }
 
         } catch (NumberFormatException e) {
-            response.sendRedirect(request.getContextPath() + "/dashboard?error=Invalid+shelter+ID.");
+            response.sendRedirect(request.getContextPath() + "/dashboard?error=Invalid+ID.");
         } catch (SQLException e) {
             e.printStackTrace();
             response.sendRedirect(request.getContextPath() + "/dashboard?error=Database+error+occurred.");

@@ -1,9 +1,10 @@
 package com.safehaven.controllers;
 
 import com.safehaven.config.DBConfig;
-import com.safehaven.model.Shelter;
+import com.safehaven.model.User;
 
 import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,369 +16,262 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * ShelterServlet - Manages shelter listings for SafeHaven.
+ * ShelterServlet — handles all shelter CRUD operations.
  *
- * GET  → Loads shelter data and displays the shelter management page
- * POST → Handles actions: add, update, or delete a shelter
+ * POST actions (via hidden "action" field):
+ *   "add"    → Member submits a new property listing (stored as pending, isActive=0)
+ *   "update" → Member updates available beds for their own shelter
+ *   "delete" → Admin-only: deletes a shelter
  *
- * Access Control:
- *   Admin  → Can view all shelters, add, update, and delete
- *   Member → Can only view and update their own shelter's bed availability
+ * Auth: reads loggedUser (User object) from session, consistent with the rest of the app.
  */
 @WebServlet("/ShelterServlet")
+@MultipartConfig(
+    fileSizeThreshold = 1024 * 1024,      // 1 MB
+    maxFileSize       = 5 * 1024 * 1024,  // 5 MB per file
+    maxRequestSize    = 20 * 1024 * 1024  // 20 MB total
+)
 public class ShelterServlet extends HttpServlet {
 
     private static final long serialVersionUID = 1L;
-    private String providerName;
- // + getter/setter
- public String getProviderName() { return providerName; }
- public void setProviderName(String providerName) { this.providerName = providerName; }
 
-    /**
-     * doGet - Loads shelters from the database and forwards to the shelter JSP.
-     * Admins see all shelters; Members only see their own shelter(s).
-     */
-    @Override
-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-
-        // ---- Session / Auth check ----
-        HttpSession session = request.getSession(false);
-        if (session == null || session.getAttribute("userID") == null) {
-            response.sendRedirect(request.getContextPath() + "/LoginServlet");
-            return;
-        }
-
-        int    userID = (int)    session.getAttribute("userID");
-        String role   = (String) session.getAttribute("role");
-
-        Connection conn = null;
-        PreparedStatement stmt = null;
-        ResultSet rs = null;
-
-        try {
-            conn = DBConfig.getConnection();
-            List<Shelter> shelterList = new ArrayList<>();
-
-            if ("Admin".equalsIgnoreCase(role)) {
-                // Admin sees all shelters
-                String sql = "SELECT s.shelterID, s.providerID, u.fullName AS providerName, " +
-                             "s.shelterName, s.address, s.totalCapacity, s.currentAvailableBeds " +
-                             "FROM shelters s " +
-                             "JOIN users u ON s.providerID = u.userID " +
-                             "ORDER BY s.shelterName ASC";
-                stmt = conn.prepareStatement(sql);
-            } else {
-                // Member sees only their own shelters
-                String sql = "SELECT s.shelterID, s.providerID, u.fullName AS providerName, " +
-                             "s.shelterName, s.address, s.totalCapacity, s.currentAvailableBeds " +
-                             "FROM shelters s " +
-                             "JOIN users u ON s.providerID = u.userID " +
-                             "WHERE s.providerID = ? " +
-                             "ORDER BY s.shelterName ASC";
-                stmt = conn.prepareStatement(sql);
-                stmt.setInt(1, userID);
-            }
-
-            rs = stmt.executeQuery();
-
-            while (rs.next()) {
-                Shelter shelter = new Shelter();
-                shelter.setShelterID(rs.getInt("shelterID"));
-                shelter.setProviderID(rs.getInt("providerID"));
-                shelter.setProviderName(rs.getString("providerName"));
-                shelter.setShelterName(rs.getString("shelterName"));
-                shelter.setAddress(rs.getString("address"));
-                shelter.setTotalCapacity(rs.getInt("totalCapacity"));
-                shelter.setCurrentAvailableBeds(rs.getInt("currentAvailableBeds"));
-                shelterList.add(shelter);
-            }
-
-            // Pass data to JSP
-            request.setAttribute("shelterList", shelterList);
-            request.setAttribute("role", role);
-            request.getRequestDispatcher("/WEB-INF/pages/shelter.jsp").forward(request, response);
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong while loading shelters.");
-            request.getRequestDispatcher("/WEB-INF/pages/shelter.jsp").forward(request, response);
-
-        } finally {
-            try { if (rs   != null) rs.close();   } catch (SQLException ignored) {}
-            try { if (stmt != null) stmt.close();  } catch (SQLException ignored) {}
-            try { if (conn != null) conn.close();  } catch (SQLException ignored) {}
-        }
-    }
-
-    /**
-     * doPost - Handles form actions: "add", "update", or "delete".
-     * The action is determined by a hidden form field named "action".
-     */
+    // -----------------------------------------------------------------------
+    // POST — main entry point
+    // -----------------------------------------------------------------------
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
-        // ---- Session / Auth check ----
+        // Auth check — uses loggedUser (User object), consistent with DashboardServlet
         HttpSession session = request.getSession(false);
-        if (session == null || session.getAttribute("userID") == null) {
-            response.sendRedirect(request.getContextPath() + "/LoginServlet");
+        if (session == null || session.getAttribute("loggedUser") == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
             return;
         }
 
-        String role   = (String) session.getAttribute("role");
-        int    userID = (int)    session.getAttribute("userID");
-        String action = request.getParameter("action");
+        User loggedUser = (User) session.getAttribute("loggedUser");
+        String action   = request.getParameter("action");
 
         if (action == null || action.trim().isEmpty()) {
-            response.sendRedirect(request.getContextPath() + "/ShelterServlet");
+            response.sendRedirect(request.getContextPath() + "/dashboard");
             return;
         }
 
         switch (action.trim()) {
             case "add":
-                handleAddShelter(request, response);
+                handleAddShelter(request, response, loggedUser);
                 break;
 
             case "update":
-                handleUpdateShelter(request, response, role, userID);
+                handleUpdateShelter(request, response, loggedUser);
                 break;
 
             case "delete":
-                // Only Admins can delete shelters
-                if (!"Admin".equalsIgnoreCase(role)) {
-                    response.sendRedirect(request.getContextPath() + "/ShelterServlet");
+                if (!loggedUser.isAdmin()) {
+                    response.sendRedirect(request.getContextPath() + "/dashboard");
                     return;
                 }
                 handleDeleteShelter(request, response);
                 break;
 
             default:
-                response.sendRedirect(request.getContextPath() + "/ShelterServlet");
+                response.sendRedirect(request.getContextPath() + "/dashboard");
         }
     }
 
     // -----------------------------------------------------------------------
-    // Action Handlers
+    // ADD — Member submits a new property listing
     // -----------------------------------------------------------------------
-
     /**
-     * Adds a new shelter record (Admin only).
-     * Required parameters: providerID, shelterName, address, totalCapacity, currentAvailableBeds
+     * Inserts a new shelter with isActive = 0 (pending admin verification).
+     * Required form fields: shelterName, contactNumber, address, totalCapacity, currentAvailableBeds
+     * Optional: providerID hidden field (falls back to loggedUser.getUserID())
      */
-    private void handleAddShelter(HttpServletRequest request, HttpServletResponse response)
+    private void handleAddShelter(HttpServletRequest request, HttpServletResponse response,
+                                  User loggedUser)
             throws ServletException, IOException {
 
-        String shelterName          = request.getParameter("shelterName");
-        String address              = request.getParameter("address");
-        String providerIDParam      = request.getParameter("providerID");
-        String totalCapacityParam   = request.getParameter("totalCapacity");
-        String availableBedsParam   = request.getParameter("currentAvailableBeds");
+        String shelterName        = request.getParameter("shelterName");
+        String contactNumber      = request.getParameter("contactNumber");
+        String address            = request.getParameter("address");
+        String totalCapacityParam = request.getParameter("totalCapacity");
+        String availableBedsParam = request.getParameter("currentAvailableBeds");
 
-        // Validate inputs
+        // --- Validation ---
         if (isNullOrEmpty(shelterName) || isNullOrEmpty(address) ||
-            isNullOrEmpty(providerIDParam) || isNullOrEmpty(totalCapacityParam) ||
-            isNullOrEmpty(availableBedsParam)) {
-            request.setAttribute("errorMessage", "All fields are required to add a shelter.");
-            doGet(request, response);
+            isNullOrEmpty(totalCapacityParam) || isNullOrEmpty(availableBedsParam)) {
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Please+fill+all+required+fields.");
             return;
         }
 
+        int totalCap, availableBeds;
         try {
-            int providerID    = Integer.parseInt(providerIDParam.trim());
-            int totalCap      = Integer.parseInt(totalCapacityParam.trim());
-            int availableBeds = Integer.parseInt(availableBedsParam.trim());
-
-            if (totalCap < 0 || availableBeds < 0) {
-                request.setAttribute("errorMessage", "Capacity values cannot be negative.");
-                doGet(request, response);
-                return;
-            }
-
-            if (availableBeds > totalCap) {
-                request.setAttribute("errorMessage",
-                    "Available beds cannot exceed total capacity.");
-                doGet(request, response);
-                return;
-            }
-
-            Connection conn = null;
-            try {
-                conn = DBConfig.getConnection();
-                String sql = "INSERT INTO shelters (providerID, shelterName, address, " +
-                             "totalCapacity, currentAvailableBeds, isActive) VALUES (?, ?, ?, ?, ?, 0)";
-                try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                    stmt.setInt(1, providerID);
-                    stmt.setString(2, shelterName.trim());
-                    stmt.setString(3, address.trim());
-                    stmt.setInt(4, totalCap);
-                    stmt.setInt(5, availableBeds);
-                    stmt.executeUpdate();
-                }
-                response.sendRedirect(request.getContextPath() +
-                    "/ShelterServlet?success=Shelter+added+successfully.");
-
-            } finally {
-                if (conn != null) conn.close();
-            }
-
+            totalCap      = Integer.parseInt(totalCapacityParam.trim());
+            availableBeds = Integer.parseInt(availableBedsParam.trim());
         } catch (NumberFormatException e) {
-            request.setAttribute("errorMessage",
-                "Capacity values must be valid numbers.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Capacity+values+must+be+valid+numbers.");
+            return;
+        }
+
+        if (totalCap <= 0) {
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Maximum+capacity+must+be+at+least+1.");
+            return;
+        }
+        if (availableBeds < 0) {
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Available+spaces+cannot+be+negative.");
+            return;
+        }
+        if (availableBeds > totalCap) {
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Available+spaces+cannot+exceed+maximum+capacity.");
+            return;
+        }
+
+        // providerID: use loggedUser as the authoritative source
+        int providerID = loggedUser.getUserID();
+
+        // --- Insert into database ---
+        try (Connection conn = DBConfig.getConnection()) {
+            // Check if the user already has a shelter with the same name
+            String checkSql = "SELECT COUNT(*) FROM shelters WHERE providerID = ? AND shelterName = ?";
+            try (PreparedStatement checkStmt = conn.prepareStatement(checkSql)) {
+                checkStmt.setInt(1, providerID);
+                checkStmt.setString(2, shelterName.trim());
+                ResultSet rs = checkStmt.executeQuery();
+                if (rs.next() && rs.getInt(1) > 0) {
+                    response.sendRedirect(request.getContextPath() +
+                        "/dashboard?error=You+already+have+a+property+with+this+name.");
+                    return;
+                }
+            }
+
+            // Insert with isActive = 0 → goes to admin Pending Verification queue
+            String insertSql =
+                "INSERT INTO shelters (providerID, shelterName, address, city, " +
+                "totalCapacity, currentAvailableBeds, isActive, createdAt) " +
+                "VALUES (?, ?, ?, '', ?, ?, 0, NOW())";
+
+            try (PreparedStatement stmt = conn.prepareStatement(insertSql)) {
+                stmt.setInt(1, providerID);
+                stmt.setString(2, shelterName.trim());
+                stmt.setString(3, address.trim());
+                stmt.setInt(4, totalCap);
+                stmt.setInt(5, availableBeds);
+                stmt.executeUpdate();
+            }
+
+            // Redirect back to dashboard with success message
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?success=Your+property+has+been+submitted+for+admin+verification.");
+
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong. Please try again.");
-            doGet(request, response);
+            String errorMsg = e.getMessage() != null ? e.getMessage().replace(" ", "+").replace("\n", "") : "Unknown+DB+Error";
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Database+error:+" + errorMsg);
         }
     }
 
-    /**
-     * Updates an existing shelter record.
-     * Admins can update all fields; Members can only update their own shelter's
-     * currentAvailableBeds.
-     */
+    // -----------------------------------------------------------------------
+    // UPDATE — Member adjusts available beds for their own shelter
+    // -----------------------------------------------------------------------
     private void handleUpdateShelter(HttpServletRequest request, HttpServletResponse response,
-                                     String role, int loggedInUserID)
+                                     User loggedUser)
             throws ServletException, IOException {
 
         String shelterIDParam     = request.getParameter("shelterID");
         String availableBedsParam = request.getParameter("currentAvailableBeds");
 
         if (isNullOrEmpty(shelterIDParam) || isNullOrEmpty(availableBedsParam)) {
-            request.setAttribute("errorMessage", "Shelter ID and available beds are required.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Missing+required+fields+for+update.");
             return;
         }
 
+        int shelterID, availableBeds;
         try {
-            int shelterID     = Integer.parseInt(shelterIDParam.trim());
-            int availableBeds = Integer.parseInt(availableBedsParam.trim());
-
-            if (availableBeds < 0) {
-                request.setAttribute("errorMessage", "Available beds cannot be negative.");
-                doGet(request, response);
-                return;
-            }
-
-            Connection conn = null;
-            try {
-                conn = DBConfig.getConnection();
-
-                if ("Admin".equalsIgnoreCase(role)) {
-                    // Admin can update all fields
-                    String shelterName        = request.getParameter("shelterName");
-                    String address            = request.getParameter("address");
-                    String totalCapacityParam = request.getParameter("totalCapacity");
-
-                    if (isNullOrEmpty(shelterName) || isNullOrEmpty(address) ||
-                        isNullOrEmpty(totalCapacityParam)) {
-                        request.setAttribute("errorMessage", "All fields are required.");
-                        doGet(request, response);
-                        return;
-                    }
-
-                    int totalCap = Integer.parseInt(totalCapacityParam.trim());
-
-                    if (availableBeds > totalCap) {
-                        request.setAttribute("errorMessage",
-                            "Available beds cannot exceed total capacity.");
-                        doGet(request, response);
-                        return;
-                    }
-
-                    String sql = "UPDATE shelters SET shelterName = ?, address = ?, " +
-                                 "totalCapacity = ?, currentAvailableBeds = ? " +
-                                 "WHERE shelterID = ?";
-                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                        stmt.setString(1, shelterName.trim());
-                        stmt.setString(2, address.trim());
-                        stmt.setInt(3, totalCap);
-                        stmt.setInt(4, availableBeds);
-                        stmt.setInt(5, shelterID);
-                        stmt.executeUpdate();
-                    }
-
-                } else {
-                    // Member can only update currentAvailableBeds for their own shelter
-                    String sql = "UPDATE shelters SET currentAvailableBeds = ? " +
-                                 "WHERE shelterID = ? AND providerID = ?";
-                    try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                        stmt.setInt(1, availableBeds);
-                        stmt.setInt(2, shelterID);
-                        stmt.setInt(3, loggedInUserID); // prevents editing another member's shelter
-                        stmt.executeUpdate();
-                    }
-                }
-
-                response.sendRedirect(request.getContextPath() +
-                    "/ShelterServlet?success=Shelter+updated+successfully.");
-
-            } finally {
-                if (conn != null) conn.close();
-            }
-
+            shelterID     = Integer.parseInt(shelterIDParam.trim());
+            availableBeds = Integer.parseInt(availableBedsParam.trim());
         } catch (NumberFormatException e) {
-            request.setAttribute("errorMessage", "Shelter ID and capacity must be valid numbers.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Invalid+number+values.");
+            return;
+        }
+
+        if (availableBeds < 0) {
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Available+spaces+cannot+be+negative.");
+            return;
+        }
+
+        try (Connection conn = DBConfig.getConnection()) {
+            // Members can only update their own shelters (providerID guard)
+            String sql = "UPDATE shelters SET currentAvailableBeds = ? " +
+                         "WHERE shelterID = ? AND providerID = ?";
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                stmt.setInt(1, availableBeds);
+                stmt.setInt(2, shelterID);
+                stmt.setInt(3, loggedUser.getUserID());
+                int rows = stmt.executeUpdate();
+                if (rows == 0) {
+                    response.sendRedirect(request.getContextPath() +
+                        "/dashboard?error=Update+failed.+Property+not+found+or+access+denied.");
+                    return;
+                }
+            }
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?success=Available+spaces+updated+successfully.");
+
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong. Please try again.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() +
+                "/dashboard?error=Database+error.+Please+try+again.");
         }
     }
 
-    /**
-     * Deletes a shelter record by shelterID (Admin only).
-     */
+    // -----------------------------------------------------------------------
+    // DELETE — Admin only
+    // -----------------------------------------------------------------------
     private void handleDeleteShelter(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
         String shelterIDParam = request.getParameter("shelterID");
 
         if (isNullOrEmpty(shelterIDParam)) {
-            request.setAttribute("errorMessage", "Shelter ID is required to delete a shelter.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() + "/dashboard?error=Shelter+ID+required.");
             return;
         }
 
         try {
             int shelterID = Integer.parseInt(shelterIDParam.trim());
 
-            Connection conn = null;
-            try {
-                conn = DBConfig.getConnection();
+            try (Connection conn = DBConfig.getConnection()) {
                 String sql = "DELETE FROM shelters WHERE shelterID = ?";
                 try (PreparedStatement stmt = conn.prepareStatement(sql)) {
                     stmt.setInt(1, shelterID);
                     stmt.executeUpdate();
                 }
-                response.sendRedirect(request.getContextPath() +
-                    "/ShelterServlet?success=Shelter+deleted+successfully.");
-
-            } finally {
-                if (conn != null) conn.close();
             }
+            response.sendRedirect(request.getContextPath() +
+                "/manageShelters?success=Shelter+removed+successfully.");
 
         } catch (NumberFormatException e) {
-            request.setAttribute("errorMessage", "Invalid shelter ID.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() + "/dashboard?error=Invalid+shelter+ID.");
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("errorMessage", "Something went wrong. Please try again.");
-            doGet(request, response);
+            response.sendRedirect(request.getContextPath() + "/dashboard?error=Database+error.");
         }
     }
 
     // -----------------------------------------------------------------------
     // Utility
     // -----------------------------------------------------------------------
-
-    /** Null/empty string check helper. */
     private boolean isNullOrEmpty(String value) {
         return value == null || value.trim().isEmpty();
     }

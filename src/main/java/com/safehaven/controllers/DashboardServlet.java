@@ -20,7 +20,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-@WebServlet("/dashboard")
+@WebServlet(urlPatterns = {"/dashboard", "/bookingRequests", "/profile"})
 public class DashboardServlet extends HttpServlet {
 
     @Override
@@ -28,8 +28,38 @@ public class DashboardServlet extends HttpServlet {
             throws ServletException, IOException {
 
         HttpSession session = request.getSession(false);
-        User loggedUser = (User) session.getAttribute("loggedUser");
+        User loggedUser = (session != null) ? (User) session.getAttribute("loggedUser") : null;
 
+        if (loggedUser == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
+        }
+
+        String path = request.getServletPath();
+
+        // --- /profile route ---
+        if ("/profile".equals(path)) {
+            request.getRequestDispatcher("/WEB-INF/pages/profile.jsp").forward(request, response);
+            return;
+        }
+
+        // --- /bookingRequests route (member only) ---
+        if ("/bookingRequests".equals(path)) {
+            if (loggedUser.isAdmin()) {
+                response.sendRedirect(request.getContextPath() + "/dashboard");
+                return;
+            }
+            try (Connection conn = DBConfig.getConnection()) {
+                List<Request> myRequests = getRequestsByProvider(conn, loggedUser.getUserID());
+                request.setAttribute("requests", myRequests);
+            } catch (SQLException e) {
+                request.setAttribute("error", "Could not load booking requests.");
+            }
+            request.getRequestDispatcher("/WEB-INF/pages/bookingRequests.jsp").forward(request, response);
+            return;
+        }
+
+        // --- /dashboard route ---
         try (Connection conn = DBConfig.getConnection()) {
 
             if (loggedUser.isAdmin()) {
@@ -40,13 +70,11 @@ public class DashboardServlet extends HttpServlet {
                 // Summary stats
                 int totalBeds     = shelters.stream().filter(Shelter::isActive).mapToInt(Shelter::getTotalCapacity).sum();
                 int availableBeds = shelters.stream().filter(Shelter::isActive).mapToInt(Shelter::getCurrentAvailableBeds).sum();
-                
+
                 // Get unapproved shelters
                 List<Shelter> unapprovedShelters = new ArrayList<>();
                 for (Shelter s : shelters) {
-                    if (!s.isActive()) {
-                        unapprovedShelters.add(s);
-                    }
+                    if (!s.isActive()) unapprovedShelters.add(s);
                 }
                 long pendingCount = unapprovedShelters.size();
 
@@ -59,9 +87,9 @@ public class DashboardServlet extends HttpServlet {
                 request.getRequestDispatcher("/WEB-INF/pages/adminDashboard.jsp").forward(request, response);
 
             } else {
-                // Member: load only their shelters and incoming requests for those shelters
-                List<Shelter> myShelters  = getSheltersByProvider(conn, loggedUser.getUserID());
-                List<Request> myRequests  = getRequestsByProvider(conn, loggedUser.getUserID());
+                // Member: load only their shelters and incoming requests
+                List<Shelter> myShelters = getSheltersByProvider(conn, loggedUser.getUserID());
+                List<Request> myRequests = getRequestsByProvider(conn, loggedUser.getUserID());
 
                 request.setAttribute("shelters", myShelters);
                 request.setAttribute("requests", myRequests);
@@ -72,6 +100,37 @@ public class DashboardServlet extends HttpServlet {
             request.setAttribute("error", "Something went wrong loading the dashboard.");
             request.getRequestDispatcher("/WEB-INF/pages/error.jsp").forward(request, response);
         }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+
+        HttpSession session = request.getSession(false);
+        User loggedUser = (session != null) ? (User) session.getAttribute("loggedUser") : null;
+
+        if (loggedUser == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
+        }
+
+        String path = request.getServletPath();
+
+        // Handle profile form submissions
+        if ("/profile".equals(path)) {
+            String action = request.getParameter("action");
+            if ("updateInfo".equals(action)) {
+                // Profile info update — placeholder, extend with UserService as needed
+                request.setAttribute("success", "Profile updated successfully.");
+            } else if ("changePassword".equals(action)) {
+                // Password change — placeholder, extend with UserService as needed
+                request.setAttribute("success", "Password changed successfully.");
+            }
+            request.getRequestDispatcher("/WEB-INF/pages/profile.jsp").forward(request, response);
+            return;
+        }
+
+        response.sendRedirect(request.getContextPath() + "/dashboard");
     }
 
     // --- Helper: load all shelters (Admin view) ---

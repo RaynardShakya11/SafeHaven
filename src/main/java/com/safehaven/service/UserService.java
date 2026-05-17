@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * UserService
@@ -64,6 +66,59 @@ public class UserService {
             
             int affectedRows = stmt.executeUpdate();
             return affectedRows > 0;
+        }
+    }
+
+    /**
+     * Retrieves all users from the database.
+     */
+    public List<User> getAllUsers() throws SQLException {
+        List<User> users = new ArrayList<>();
+        String sql = "SELECT * FROM users ORDER BY userID DESC";
+        
+        try (Connection conn = DBConfig.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+             
+            while (rs.next()) {
+                users.add(new User(
+                    rs.getInt("userID"),
+                    rs.getString("fullName"),
+                    rs.getString("email"),
+                    rs.getString("password"),
+                    rs.getString("phone"),
+                    rs.getString("role"),
+                    rs.getBoolean("isLocked"),
+                    rs.getInt("failedAttempts"),
+                    rs.getString("createdAt")
+                ));
+            }
+        }
+        return users;
+    }
+
+    /**
+     * Updates a user's role.
+     */
+    public boolean updateUserRole(int userID, String newRole) throws SQLException {
+        String sql = "UPDATE users SET role = ? WHERE userID = ?";
+        try (Connection conn = DBConfig.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, newRole);
+            stmt.setInt(2, userID);
+            return stmt.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * Deletes a user by ID.
+     */
+    public boolean deleteUser(int userID) throws SQLException {
+        String sql = "DELETE FROM users WHERE userID = ?";
+        try (Connection conn = DBConfig.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, userID);
+            return stmt.executeUpdate() > 0;
         }
     }
 }
